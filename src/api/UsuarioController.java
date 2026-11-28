@@ -87,7 +87,9 @@ public class UsuarioController {
 		String email = Validacao.email(req.email());
 		String telefone = Validacao.telefone(req.telefone());
 
-		usuarios.atualizar(atual.getId(), nome, email, telefone);
+		boolean atualizado = usuarios.atualizar(atual.getId(), nome, email, telefone);
+
+		System.out.println("Atualização realizada: " + atualizado);
 
 		Logs.evento(Logs.cid(ctx), "usuario_atualizado", Map.of("usuarioId", atual.getId()));
 		ctx.json(UsuarioResposta.de(obter(ctx)));

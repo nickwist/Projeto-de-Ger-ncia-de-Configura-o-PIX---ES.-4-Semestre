@@ -133,34 +133,49 @@ public class ContaController {
 
 	// deposito simples, para colocar saldo na conta (necessario para testar transferencias)
 	private void depositar(Context ctx) {
-		ContaBancaria conta = obter(ctx);
-		DepositoRequest req = ctx.bodyAsClass(DepositoRequest.class);
-		if (req == null) {
-			throw ApiException.invalido("CORPO_AUSENTE", "O corpo da requisição é obrigatório.");
-		}
-		double valor = Validacao.valorPositivo(req.valor(), "valor");
+    	ContaBancaria conta = obter(ctx);
+    	DepositoRequest req = ctx.bodyAsClass(DepositoRequest.class);
 
-		if (conta.isBloqueada()) {
-			throw ApiException.regra("CONTA_BLOQUEADA", "Não é possível depositar em uma conta bloqueada.");
-		}
+    	if (req == null) {
+        	throw ApiException.invalido("CORPO_AUSENTE", "O corpo da requisição é obrigatório.");
+    	}
 
-		conta.depositar(valor);
-		Logs.evento(Logs.cid(ctx), "deposito_realizado", Map.of("conta", conta.getNumeroConta(), "valor", valor));
-		ctx.json(ContaResposta.de(conta));
-	}
+    	double valor = Validacao.valorPositivo(req.valor(), "valor");
+
+    	if (!contas.depositar(conta.getNumeroConta(), valor)) {
+        	throw ApiException.regra("DEPOSITO_NAO_REALIZADO", "Não foi possível realizar o depósito.");
+    	}
+
+    	Logs.evento(Logs.cid(ctx), "deposito_realizado",
+        	Map.of("conta", conta.getNumeroConta(), "valor", valor));
+
+    		ctx.json(ContaResposta.de(contas.buscarPorNumero(conta.getNumeroConta()).orElseThrow()));
+		}
 
 	private void bloquear(Context ctx) {
 		ContaBancaria conta = obter(ctx);
-		conta.bloquearConta();
-		Logs.evento(Logs.cid(ctx), "conta_bloqueada", Map.of("conta", conta.getNumeroConta()));
-		ctx.json(ContaResposta.de(conta));
+
+    	if (!contas.bloquearConta(conta.getNumeroConta())) {
+        	throw ApiException.regra("BLOQUEIO_NAO_REALIZADO",
+            	"Não foi possível bloquear a conta.");
+    	}
+
+    	ctx.json(ContaResposta.de(
+        	contas.buscarPorNumero(conta.getNumeroConta()).orElseThrow()
+    	));
 	}
 
 	private void desbloquear(Context ctx) {
 		ContaBancaria conta = obter(ctx);
-		conta.desbloquearConta();
-		Logs.evento(Logs.cid(ctx), "conta_desbloqueada", Map.of("conta", conta.getNumeroConta()));
-		ctx.json(ContaResposta.de(conta));
+
+    	if (!contas.desbloquearConta(conta.getNumeroConta())) {
+        	throw ApiException.regra("DESBLOQUEIO_NAO_REALIZADO",
+            	"Não foi possível desbloquear a conta.");
+    	}
+
+    	ctx.json(ContaResposta.de(
+        	contas.buscarPorNumero(conta.getNumeroConta()).orElseThrow()
+    	));
 	}
 
 	// dono informado no corpo: se nao existir, o dado e valido mas viola uma regra (422)

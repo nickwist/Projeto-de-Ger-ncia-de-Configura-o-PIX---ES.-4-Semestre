@@ -3,10 +3,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-
 public class Usuario {
     private int id;
     private String nome;
@@ -16,17 +12,21 @@ public class Usuario {
     private String senhaHash;
 
     public Usuario(int id, String nome, String cpf, String email, String telefone) {
-        this(id, nome, cpf, email, telefone, "123456"); // senha padrão caso não informada
+        this(id, nome, cpf, email, telefone, "123456", false); // senha padrão caso não informada
     }
 
     public Usuario(int id, String nome, String cpf,
-    String email, String telefone, String senha) {
+    String email, String telefone, String senha, boolean senhaHash) {
         this.id = id;
         this.nome = nome;
         this.cpf = cpf;
         this.email = email;
         this.telefone = telefone;
-        setSenha(senha);
+        if (senhaHash) {
+            this.senhaHash = senha;
+        } else {
+            setSenha(senha);
+        };
     }
 
     public void setSenha(String senha) {
@@ -66,6 +66,10 @@ public class Usuario {
 
     public String getTelefone() { return telefone; }
     public void setTelefone(String telefone) { this.telefone = telefone; }
+
+    public String getSenhaHash() {
+        return senhaHash; 
+    }
 
     @Override
     public String toString() {
