@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import model.Usuario;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import database.TestDatabase;
 
 class AutenticacaoServiceTest {
 
@@ -13,6 +14,7 @@ class AutenticacaoServiceTest {
 
 	@BeforeEach
 	void setUp() {
+		TestDatabase.limparBanco();
 		usuarios = new UsuarioService();
 		auth = new AutenticacaoService(usuarios);
 		usuarios.cadastrar("Nick", "11111111111", "nick@email.com", "85911111111", "segredo");
