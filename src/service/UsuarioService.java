@@ -1,56 +1,185 @@
 package service;
 
 import model.Usuario;
+import database.Conexao;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 
 public class UsuarioService {
-    private List<Usuario> usuarios = new ArrayList<>();
-    private int proximoId = 1;
+    private final String SQL_CADASTRO = """
+        INSERT INTO usuarios (nome, cpf, email, telefone, senha_hash) 
+        VALUES (?, ?, ?, ?, ?)
+        RETURNING id
+    """;
 
     public Usuario cadastrar(String nome, String cpf, String email, String telefone) {
-        Usuario novoUsuario = new Usuario(proximoId++, nome, cpf, email, telefone, "123456");
-        usuarios.add(novoUsuario);
-        return novoUsuario;
+        return cadastrar(nome, cpf, email, telefone, "123456");
     }
 
     // novo metodo com senha
     public Usuario cadastrar(String nome, String cpf, String email, String telefone, String senha) {
-        Usuario novoUsuario = new Usuario(proximoId++, nome, cpf, email, telefone, senha);
-        usuarios.add(novoUsuario);
-        return novoUsuario;
+        
+        Usuario novoUsuario = new Usuario(0, nome, cpf, email, telefone, senha, false);
+        
+        try (Connection conexao = Conexao.getConnection();
+             PreparedStatement stmt = conexao.prepareStatement(SQL_CADASTRO)) {
+
+                stmt.setString(1, nome);
+                stmt.setString(2, cpf);
+                stmt.setString(3, email);
+                stmt.setString(4, telefone);
+                stmt.setString(5, novoUsuario.getSenhaHash());
+
+                try (ResultSet rs = stmt.executeQuery()) {
+                    if (rs.next()) {
+                        novoUsuario.setId(rs.getInt("id"));
+                    } 
+                } 
+            
+                return novoUsuario;
+            
+    }   catch (SQLException e) {
+            throw new RuntimeException("Erro ao cadastrar usuário", e);
+        }
     }
 
     public Optional<Usuario> buscarPorId(int id) {
-        return usuarios.stream()
-                .filter(u -> u.getId() == id)
-                .findFirst();
+         String sql = "SELECT * FROM usuarios WHERE id = ?";
+
+    try (Connection conexao = Conexao.getConnection();
+         PreparedStatement stmt = conexao.prepareStatement(sql)) {
+
+        stmt.setInt(1, id);
+
+        try (ResultSet rs = stmt.executeQuery()) {
+
+            if (rs.next()) {
+                Usuario usuario = new Usuario(
+                    rs.getInt("id"),
+                    rs.getString("nome"),
+                    rs.getString("cpf"),
+                    rs.getString("email"),
+                    rs.getString("telefone"),
+                    rs.getString("senha_hash"),
+                    true
+                );
+
+                return Optional.of(usuario);
+            }
+        }
+
+        return Optional.empty();
+
+    } catch (SQLException e) {
+        throw new RuntimeException("Erro ao buscar usuário por ID.", e);
+    }
     }
 
     public Optional<Usuario> buscarPorCpfOuEmail(String login) {
-        return usuarios.stream()
-                .filter(u -> u.getCpf().equals(login) || u.getEmail().equalsIgnoreCase(login))
-                .findFirst();
+        
+    String sql = "SELECT * FROM usuarios WHERE cpf = ? OR LOWER(email) = LOWER(?)";
+
+    try (Connection conexao = Conexao.getConnection();
+         PreparedStatement stmt = conexao.prepareStatement(sql)) {
+
+        stmt.setString(1, login);
+        stmt.setString(2, login);
+
+        try (ResultSet rs = stmt.executeQuery()) {
+            if (rs.next()) {
+                Usuario usuario = new Usuario(
+                    rs.getInt("id"),
+                    rs.getString("nome"),
+                    rs.getString("cpf"),
+                    rs.getString("email"),
+                    rs.getString("telefone"),
+                    rs.getString("senha_hash"),
+                    true
+                );
+
+                return Optional.of(usuario);
+            }
+        }
+
+        return Optional.empty();
+
+    } catch (SQLException e) {
+        throw new RuntimeException("Erro ao buscar usuário.", e);
+    }
+    
     }
 
     public boolean atualizar(int id, String nome, String email, String telefone) {
-        Optional<Usuario> usuarioOpt = buscarPorId(id);
-        if (usuarioOpt.isPresent()) {
-            Usuario u = usuarioOpt.get();
-            u.setNome(nome);
-            u.setEmail(email);
-            u.setTelefone(telefone);
-            return true;
+        System.out.println("ENTROU NO ATUALIZAR DO USUARIOSERVICE");
+        
+        String sql = "UPDATE usuarios SET nome = ?, email = ?, telefone = ? WHERE id = ?";
+
+        try (Connection conexao = Conexao.getConnection();
+            PreparedStatement stmt = conexao.prepareStatement(sql)) {
+
+            stmt.setString(1, nome);
+            stmt.setString(2, email);
+            stmt.setString(3, telefone);
+            stmt.setInt(4, id);
+
+            int linhas = stmt.executeUpdate();
+            System.out.println("Linhas atualizadas no banco: " + linhas);
+            return linhas > 0;
+
+        } catch (SQLException e) {
+            throw new RuntimeException("Erro ao atualizar usuário.", e);
         }
-        return false;
     }
 
     public boolean remover(int id) {
-        return usuarios.removeIf(u -> u.getId() == id);
+        
+    String sql = "DELETE FROM usuarios WHERE id = ?";
+
+    try (Connection conexao = Conexao.getConnection();
+         PreparedStatement stmt = conexao.prepareStatement(sql)) {
+
+        stmt.setInt(1, id);
+
+        return stmt.executeUpdate() > 0;
+
+    } catch (SQLException e) {
+        throw new RuntimeException("Erro ao remover usuário.", e);
+    }
     }
 
     public List<Usuario> listarTodos() {
+        
+    List<Usuario> usuarios = new ArrayList<>();
+    String sql = "SELECT * FROM usuarios";
+
+    try (Connection conexao = Conexao.getConnection();
+         PreparedStatement stmt = conexao.prepareStatement(sql);
+         ResultSet rs = stmt.executeQuery()) {
+
+        while (rs.next()) {
+            Usuario usuario = new Usuario(
+                rs.getInt("id"),
+                rs.getString("nome"),
+                rs.getString("cpf"),
+                rs.getString("email"),
+                rs.getString("telefone"),
+                rs.getString("senha_hash"),
+                true
+            );
+
+            usuarios.add(usuario);
+        }
+
         return usuarios;
+
+    } catch (SQLException e) {
+        throw new RuntimeException("Erro ao listar usuários.", e);
+    }
+
     }
 }

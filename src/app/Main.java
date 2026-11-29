@@ -112,7 +112,7 @@ public class Main { //Só pra testar
 		//NOVO NOVO NOVO: CANCELAR TRANSAÇÃO
 
 		System.out.println("\nNOVO NOVO NOVO Testando cancelamento de transação");
-		boolean cancelou = transacaoService.cancelarTransacao(t1.getId());
+		boolean cancelou = transacaoService.cancelarTransacao(t2.getId());
 		System.out.println("Cancelou a transação " + t1.getId() + "? " + cancelou);
 		//Nota: como execuTransacao já marca a transação como CONCLUIDA na hora, nunca existe uma transação PENDENTE pra cancelar de verdade. É esperado que dê false e o teste deu false mesmo.
 
@@ -310,7 +310,12 @@ public class Main { //Só pra testar
         boolean estornoRealizado = transacaoService.estornarTransacao(t1.getId());
 
 		if (estornoRealizado) {
-    		notificacao.notificarEstorno(t1);
+    		Transacao transacaoEstornada = transacaoService.buscarPorId(t1.getId());
+
+			System.out.println("Status retornado do banco: " + transacaoEstornada.getStatus());
+    		System.out.println("ID da transação: " + transacaoEstornada.getId());
+
+			notificacao.notificarEstorno(transacaoEstornada);
 		}
 
         System.out.println("Estorno realizado: " + estornoRealizado);

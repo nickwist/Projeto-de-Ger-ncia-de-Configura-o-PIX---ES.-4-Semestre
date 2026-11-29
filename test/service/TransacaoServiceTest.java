@@ -2,6 +2,12 @@ package service;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import database.Conexao;
+import database.TestDatabase;
+import service.UsuarioService;
+import service.ContaService;
+import java.sql.SQLException;
+
 import java.time.LocalDate;
 import model.ContaBancaria;
 import model.StatusTransacao;
@@ -18,10 +24,38 @@ class TransacaoServiceTest {
 
 	@BeforeEach
 	void setUp() {
+		TestDatabase.limparBanco();
+
 		service = new TransacaoService();
-		origem = new ContaBancaria("001-1", new Usuario(1, "Nick", "11111111111", "nick@email.com", "85911111111"));
-		destino = new ContaBancaria("002-2", new Usuario(2, "Duda", "22222222222", "duda@email.com", "85922222222"));
-		origem.depositar(3000);
+
+		UsuarioService usuarioService = new UsuarioService();
+		ContaService contaService = new ContaService();
+		
+		Usuario nick = usuarioService.cadastrar(
+			"Nick", "11111111111",
+			"nick@email.com", "85911111111"
+		);
+
+		Usuario duda = usuarioService.cadastrar(
+			"Duda", "22222222222",
+			"duda@email.com", "85922222222"
+		);
+
+		origem = contaService.criarConta("001-01", nick);
+    	destino = contaService.criarConta("002-02", duda);
+
+	try (var conexao = Conexao.getConnection();
+		var stmt = conexao.prepareStatement (
+			"UPDATE contas SET saldo = 3000 WHERE numero_conta = ?")) {
+
+		stmt.setString(1, "001-01");
+		stmt.executeUpdate();
+
+		origem.setSaldo(3000);
+
+		} catch (SQLException e) {
+		throw new RuntimeException("Erro ao atualizar saldo da conta de origem.", e);
+		}
 	}
 
 	@Test
@@ -74,6 +108,17 @@ class TransacaoServiceTest {
 
 	@Test
 	void contaBloqueadaNaoMovimenta() {
+		try (var conexao = Conexao.getConnection();
+		var stmt = conexao.prepareStatement(
+			"UPDATE contas SET bloqueada = TRUE WHERE numero_conta = ?")) {
+
+			stmt.setString(1, "002-02");
+			stmt.executeUpdate();
+
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+
 		destino.bloquearConta();
 		assertThrows(IllegalStateException.class, () -> service.execuTransacao(origem, destino, 10));
 		assertEquals(3000.0, origem.getSaldo(), 0.001);
@@ -89,9 +134,9 @@ class TransacaoServiceTest {
 	void estornoDevolveOValorEMarcaComoEstornada() {
 		Transacao t = service.execuTransacao(origem, destino, 100);
 		assertTrue(service.estornarTransacao(t.getId()));
-		assertEquals(StatusTransacao.ESTORNADA, t.getStatus());
-		assertEquals(3000.0, origem.getSaldo(), 0.001);
-		assertEquals(0.0, destino.getSaldo(), 0.001);
+		assertEquals(StatusTransacao.ESTORNADA, service.buscarPorId(t.getId()).getStatus());
+		assertEquals(3000.0, service.consultarSaldo(origem), 0.001);
+		assertEquals(0.0, service.consultarSaldo(destino), 0.001);
 	}
 
 	@Test
@@ -105,7 +150,19 @@ class TransacaoServiceTest {
 	@Test
 	void naoEstornaSeODestinoJaGastouOValor() {
 		Transacao t = service.execuTransacao(origem, destino, 100);
-		destino.sacar(100);
+
+		try (var conexao = Conexao.getConnection();
+			var stmt = conexao.prepareStatement(
+				"UPDATE contas SET saldo = 0 WHERE numero_conta = ?")) {
+
+			stmt.setString(1, "002-02");
+			stmt.executeUpdate();
+			destino.setSaldo(0);
+
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+
 		assertFalse(service.estornarTransacao(t.getId()));
 		assertEquals(StatusTransacao.CONCLUIDA, t.getStatus());
 	}

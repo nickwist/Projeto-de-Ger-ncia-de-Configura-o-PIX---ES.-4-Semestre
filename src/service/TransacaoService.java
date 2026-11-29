@@ -4,6 +4,9 @@ package service;
 //transferencia
 //registro de historico
 //pendencias
+//BD e sql
+import database.Conexao;
+import java.sql.*;
 //importar as informaçoes das contas e da transação
 import model.ContaBancaria;
 import model.StatusTransacao;
@@ -14,152 +17,321 @@ import java.util.List;
 //informar a hora e data
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+//valores decimais
+import java.math.BigDecimal;
 
 public class TransacaoService {
 	//gerencia: transaçoes e consultas
-	private List<Transacao> histTransacoes = new ArrayList<>();
-	private int proximoId = 1;
 	private static final double LIMITE_TRANSFERENCIA = 2000.00;
+	private final ContaService contas = new ContaService();
 
 	//consultar o saldo da conta, retornando quanto tem ainda
 	public double consultarSaldo(ContaBancaria conta) {
 		if(conta == null) {
-			throw new IllegalArgumentException("Fail: Conta Inválisa");
+			throw new IllegalArgumentException("Fail: Conta Inválida");
 		}
-		return conta.getSaldo();
-	}
 
+		String sql = "SELECT saldo FROM contas WHERE numero_conta = ?";
+
+		try (Connection conn = Conexao.getConnection();
+				PreparedStatement stmt = conn.prepareStatement(sql)) {
+
+				stmt.setString(1, conta.getNumeroConta());
+
+				try (ResultSet rs = stmt.executeQuery()) {
+					if (rs.next()) {
+						return rs.getBigDecimal("saldo").doubleValue();
+					}
+					throw new IllegalArgumentException("Conta não encontrada");
+				}
+			} catch (SQLException e) {
+				throw new RuntimeException("Erro ao consultar saldo da conta.", e);
+			}
+		}
 	//executar transaçao Pix
 	//adicionar transacao ao histórico(lista)
 	//validar o saldo e a transferencia entre conta origem e de destino, atualizando os valores
 
 	public Transacao execuTransacao(ContaBancaria origem, ContaBancaria destino, double valor) {
 
-        if (origem == null || destino == null) {
-            throw new IllegalArgumentException(
-                "As contas de origem e destino são obrigatórias."
+    if (origem == null || destino == null) {
+        throw new IllegalArgumentException("As contas são obrigatórias.");
+    }
+
+    if (origem.getNumeroConta().equals(destino.getNumeroConta())) {
+        throw new IllegalArgumentException("A conta de origem não pode ser igual à conta de destino.");
+    }
+
+    if (valor <= 0 || valor > LIMITE_TRANSFERENCIA) {
+        throw new IllegalArgumentException("Valor inválido ou acima do limite PIX.");
+    }
+
+    String sqlSaldo = """
+        SELECT saldo, bloqueada FROM contas
+        WHERE numero_conta = ? FOR UPDATE
+        """;
+
+    try (Connection conn = Conexao.getConnection()) {
+        conn.setAutoCommit(false);
+
+        try {
+            BigDecimal saldoOrigem;
+            BigDecimal saldoDestino;
+
+            // Consultar e bloquear a conta de origem.
+            try (PreparedStatement stmt = conn.prepareStatement(sqlSaldo)) {
+                stmt.setString(1, origem.getNumeroConta());
+
+                try (ResultSet rs = stmt.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new IllegalArgumentException("Conta de origem não encontrada.");
+                    }
+
+                    if (rs.getBoolean("bloqueada")) {
+                        throw new IllegalStateException("Conta de origem bloqueada.");
+                    }
+
+                    saldoOrigem = rs.getBigDecimal("saldo");
+                }
+            }
+
+            // Consultar e bloquear a conta de destino.
+            try (PreparedStatement stmt = conn.prepareStatement(sqlSaldo)) {
+                stmt.setString(1, destino.getNumeroConta());
+
+                try (ResultSet rs = stmt.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new IllegalArgumentException("Conta de destino não encontrada.");
+                    }
+
+                    if (rs.getBoolean("bloqueada")) {
+                        throw new IllegalStateException("Conta de destino bloqueada.");
+                    }
+
+                    saldoDestino = rs.getBigDecimal("saldo");
+                }
+            }
+
+            BigDecimal valorDecimal = BigDecimal.valueOf(valor);
+
+            if (saldoOrigem.compareTo(valorDecimal) < 0) {
+                throw new IllegalArgumentException("Saldo insuficiente.");
+            }
+
+            BigDecimal novoSaldoOrigem = saldoOrigem.subtract(valorDecimal);
+            BigDecimal novoSaldoDestino = saldoDestino.add(valorDecimal);
+
+            String sqlAtualizar = """
+                UPDATE contas SET saldo = ? WHERE numero_conta = ?
+                """;
+
+            try (PreparedStatement stmt = conn.prepareStatement(sqlAtualizar)) {
+                stmt.setBigDecimal(1, novoSaldoOrigem);
+                stmt.setString(2, origem.getNumeroConta());
+                stmt.executeUpdate();
+
+                stmt.setBigDecimal(1, novoSaldoDestino);
+                stmt.setString(2, destino.getNumeroConta());
+                stmt.executeUpdate();
+            }
+
+            String sqlInserir = """
+                INSERT INTO transacoes
+                    (conta_origem, conta_destino, valor, tipo, status, data_hora)
+                VALUES (?, ?, ?, 'PIX', 'CONCLUIDA', CURRENT_TIMESTAMP)
+                RETURNING id, data_hora
+                """;
+
+            int id;
+            LocalDateTime dataHora;
+
+            try (PreparedStatement stmt = conn.prepareStatement(sqlInserir)) {
+                stmt.setString(1, origem.getNumeroConta());
+                stmt.setString(2, destino.getNumeroConta());
+                stmt.setBigDecimal(3, valorDecimal);
+
+                try (ResultSet rs = stmt.executeQuery()) {
+                    rs.next();
+                    id = rs.getInt("id");
+                    dataHora = rs.getTimestamp("data_hora").toLocalDateTime();
+                }
+            }
+
+            conn.commit();
+
+            origem.setSaldo(novoSaldoOrigem.doubleValue());
+            destino.setSaldo(novoSaldoDestino.doubleValue());
+
+            return new Transacao(
+                id, origem, destino, valor,
+                StatusTransacao.CONCLUIDA, dataHora
             );
+
+        } catch (Exception e) {
+            conn.rollback();
+            throw e;
+        } finally {
+            conn.setAutoCommit(true);
         }
 
-        if (origem == destino) {
-            throw new IllegalArgumentException(
-                "A conta de origem não pode ser igual à conta de destino."
-            );
-        }
-
-		if(valor<=0) {
-			throw new IllegalArgumentException("Valor inválido. Deve ser maior que 0.");
-		}
-
-		//Verifica se o valor ultrapassa o limite por transferência
-		if (valor > LIMITE_TRANSFERENCIA) {
-			throw new IllegalArgumentException("Transferência não permitida. O limite por PIX é de R$ 2.000,00.");
-		}
-
-		//caso n tenha saldo na conta
-		if (origem.getSaldo() < valor) {
-			throw new IllegalArgumentException("Você não tem saldo suficiente.");
-		}
-
-		//n tem como fazer transaçao envolvendo a conta bloqueada
-		if(origem.isBloqueada() || destino.isBloqueada()) {
-			throw new IllegalStateException("Não foi possível realizar a transação. Uma das contas (ou ambas) estão bloqueadas.");
-		}
-
-		//se tem saldo e o valor é válido e a conta n estã bloqueada, conseguimos fazer o Pixie
-
-		//criar uma nova transaçao
-
-		Transacao transacao = new Transacao(proximoId++, origem, destino, valor, null, LocalDateTime.now());
-
-		//retira o valor da conta de origem e o coloca na conta do destino
-
-		origem.setSaldo(origem.getSaldo() - valor);
-		destino.setSaldo(destino.getSaldo() + valor);
-
-		//atualizando status
-		transacao.setStatus(StatusTransacao.CONCLUIDA);
-
-		//adicionar na lista de historico
-		histTransacoes.add(transacao);
-
-		return transacao;
-
+    } catch (SQLException e) {
+        throw new RuntimeException("Erro ao executar transferência PIX.", e);
+    }
 	}
 
 	// CANCELAR apenas UMA TRANSAÇAO PENDENTE
 	public boolean cancelarTransacao(int id) {
+		String sql = """
+			UPDATE transacoes
+			SET status = 'CANCELADA'
+			WHERE id = ? AND status = 'PENDENTE'
+			""";
 
-		// Percorrendo a lista de transações uma a uma
-		for (Transacao transacao : histTransacoes) {
-			//encontrar a transação com o ID procurado
-			if (transacao.getId() == id) {
-				// fazendo o filtro das transações PENDENTES , que podem ser canceladas
-				//mudando o status
-				if (transacao.getStatus() == StatusTransacao.PENDENTE) {
-					transacao.setStatus(StatusTransacao.CANCELADA);
-					return true;
-				}
+		try (Connection conn = Conexao.getConnection();
+			PreparedStatement stmt = conn.prepareStatement(sql)) {
 
-				// Se encontrou o ID, mas não está PENDENTE, já podemos parar a busca
-				break;
-			}
+			stmt.setInt(1, id);
+			return stmt.executeUpdate() > 0;
+
+		} catch (SQLException e) {
+			throw new RuntimeException("Erro ao cancelar transação.", e);
 		}
-
-		// Retorna false se não encontrou o ID ou se a transação não estava PENDENTE
-		return false;
 	}
 
 	//estornar uma transação concluída
 	public boolean estornarTransacao(int id) {
-		for (Transacao transacao : histTransacoes) {
-			if (transacao.getId() == id) {
+		try (Connection conn = Conexao.getConnection()) {
+			conn.setAutoCommit(false);
 
-				// Só permite estornar transações concluídas
-				if (transacao.getStatus() != StatusTransacao.CONCLUIDA) {
+			try {
+				String origem;
+				String destino;
+				BigDecimal valor;
+
+				String sqlBuscar = """
+					SELECT conta_origem, conta_destino, valor, status
+					FROM transacoes
+					WHERE id = ?
+					FOR UPDATE
+					""";
+
+				try (PreparedStatement stmt = conn.prepareStatement(sqlBuscar)) {
+					stmt.setInt(1, id);
+
+					try (ResultSet rs = stmt.executeQuery()) {
+						if (!rs.next() ||
+							!StatusTransacao.CONCLUIDA.name().equals(rs.getString("status"))) {
+							conn.rollback();
+							return false;
+						}
+
+						origem = rs.getString("conta_origem");
+						destino = rs.getString("conta_destino");
+						valor = rs.getBigDecimal("valor");
+					}
+				}
+
+				String sqlSaldo = """
+					SELECT saldo FROM contas
+					WHERE numero_conta = ? FOR UPDATE
+					""";
+
+				BigDecimal saldoOrigem;
+				BigDecimal saldoDestino;
+
+				try (PreparedStatement stmt = conn.prepareStatement(sqlSaldo)) {
+					stmt.setString(1, origem);
+
+					try (ResultSet rs = stmt.executeQuery()) {
+						if (!rs.next()) {
+							conn.rollback();
+							return false;
+						}
+						saldoOrigem = rs.getBigDecimal("saldo");
+					}
+
+					stmt.setString(1, destino);
+
+					try (ResultSet rs = stmt.executeQuery()) {
+						if (!rs.next()) {
+							conn.rollback();
+							return false;
+						}
+						saldoDestino = rs.getBigDecimal("saldo");
+					}
+				}
+
+				if (saldoDestino.compareTo(valor) < 0) {
+					conn.rollback();
 					return false;
 				}
 
-				ContaBancaria origem = transacao.getContaOrigem();
-				ContaBancaria destino = transacao.getContaDestino();
-				double valor = transacao.getValor();
+				String sqlAtualizar = """
+					UPDATE contas SET saldo = ? WHERE numero_conta = ?
+					""";
 
-                if (origem == null || destino == null) {
-                    return false;
-                }
+				try (PreparedStatement stmt = conn.prepareStatement(sqlAtualizar)) {
+					stmt.setBigDecimal(1, saldoOrigem.add(valor));
+					stmt.setString(2, origem);
+					stmt.executeUpdate();
 
-				// Verifica se o destinatário tem saldo suficiente
-				if (destino.getSaldo() < valor) {
-					return false;
+					stmt.setBigDecimal(1, saldoDestino.subtract(valor));
+					stmt.setString(2, destino);
+					stmt.executeUpdate();
 				}
 
-				// Devolve o dinheiro para quem enviou
-				origem.setSaldo(origem.getSaldo() + valor);
+				try (PreparedStatement stmt = conn.prepareStatement(
+						"UPDATE transacoes SET status = 'ESTORNADA' WHERE id = ?")) {
+					stmt.setInt(1, id);
+					stmt.executeUpdate();
+				}
 
-				// Retira o dinheiro de quem recebeu
-				destino.setSaldo(destino.getSaldo() - valor);
-
-				// Atualiza o status da transação original
-				transacao.setStatus(StatusTransacao.ESTORNADA);
-
+				conn.commit();
 				return true;
-			}
-		}
 
-		// Transação não encontrada
-		return false;
+			} catch (Exception e) {
+				conn.rollback();
+				throw e;
+			} finally {
+				conn.setAutoCommit(true);
+			}
+
+		} catch (SQLException e) {
+			throw new RuntimeException("Erro ao estornar transação.", e);
+		}
 	}
 
 	//retornando o histórico completo de transações
 	public List<Transacao> getHistoricoTransacoes() {
-		return histTransacoes;
+		return ListarTodas();
 	}
-
 	///////CONSULTAS E NOTIFICACOES, BRANCH feature/consultas-e-notificacoes
 
 	//listando todas as transações
 	public List<Transacao> ListarTodas() {
-		return new ArrayList<>(histTransacoes);
+		return consultar("SELECT * FROM transacoes ORDER BY data_hora DESC, id DESC", stmt -> {}); 
+	}
+
+	public List<Transacao> listarPorConta(String numeroConta) {
+    String sql = "SELECT * FROM transacoes WHERE conta_origem = ? OR conta_destino = ? ORDER BY data_hora DESC";
+
+    return consultar(sql, stmt -> {
+        stmt.setString(1, numeroConta);
+        stmt.setString(2, numeroConta);
+    });
+	}
+
+	public Transacao buscarPorId(int id) {
+		List<Transacao> resultado = consultar(
+			"SELECT * FROM transacoes WHERE id = ?",
+			stmt -> stmt.setInt(1, id)
+		);
+
+		if (resultado.isEmpty()) {
+			throw new IllegalArgumentException("Transação não encontrada.");
+		}
+
+		return resultado.get(0);
 	}
 
 	//filtrando por data(certificando que ela existe)
@@ -168,17 +340,8 @@ public class TransacaoService {
 			throw new IllegalArgumentException("Insira uma data válida.");
 		}
 
-		//criar a lista vazia que vai guardar os resultados
-		List<Transacao> transacoesFiltradas = new ArrayList<>();
-
-		//percorrer a lista de transações com o for tradicional
-		for (Transacao transacao : histTransacoes) {
-			// comparar apenas o ano, mês e dia da data/hora da transação
-			if (transacao.getDataHora().toLocalDate().equals(dataDesejada)) {
-				transacoesFiltradas.add(transacao);
-			}
-		}
-		return transacoesFiltradas;
+		return consultar("SELECT * FROM transacoes WHERE DATE(data_hora) = ? ORDER BY data_hora DESC",
+        stmt -> stmt.setDate(1, Date.valueOf(dataDesejada)));
 	}
 
 	//envio de notificacoes
@@ -192,54 +355,85 @@ public class TransacaoService {
 	////GERANDO RELATORIOS
 	//reunir todas as transaçoes que envolvem o usuario
 	public List<Transacao> gerarRelatorioPorUsuario(int idUsuario) {
+		String sql = """
+		SELECT t.*
+		FROM transacoes t 
+		JOIN contas o ON o.numero_conta = t.conta_origem
+		JOIN contas d ON d.numero_conta = t.conta_destino 
+		WHERE o.usuario_id = ? OR d.usuario_id = ? 
+		ORDER BY t.data_hora DESC
+		""";
 
-		//criar a lista vazia para armazenar as transacoes pro relatorio
-		List<Transacao> relatorio = new ArrayList<>();
-
-		//percorr todas as transações do historico
-		for (Transacao transacao : histTransacoes) {
-			//verificar se o usuário procurado é a origem da transação (pagador)
-			boolean comoContaOrigem = transacao.getContaOrigem().getDono() != null
-			                          && transacao.getContaOrigem().getDono().getId() == idUsuario;
-
-			//verifica se o usuário procurado é o destino da transação (recebedor)
-			boolean contaComoDestino = transacao.getContaDestino().getDono() != null
-			                           && transacao.getContaDestino().getDono().getId() == idUsuario;
-
-			//se o usuário participou em qualquer uma das formas, add na lista
-			if (comoContaOrigem || contaComoDestino) {
-				relatorio.add(transacao);
-			}
+			return consultar(sql, stmt -> {
+				stmt.setInt(1, idUsuario);
+				stmt.setInt(2, idUsuario);
+			});
 		}
-
-		return relatorio;
-	}
 
 	//gerar por período
 
 	//filtrar as transaçoes que ocorreram no periodo x
 	//colocar elas em uma lista e retorná-las
 	public List<Transacao> gerarRelatorioPorPeriodo(LocalDate inicio, LocalDate fim ) {
-		//garantir que o usuario informou a data de inicio e a final
-		if(inicio == null || fim == null) {
-			throw new IllegalArgumentException("Inserir os campos da data de inicio e/ou final.");
-		}
-		//garantir que a data inicio está depois da do final
-		if(inicio.isAfter(fim)) {
+		if (inicio == null || fim == null) {
+        	throw new IllegalArgumentException("Informe as datas de início e fim.");
+    	}
+
+		if (inicio.isAfter(fim)) {
 			throw new IllegalArgumentException("Data de início não pode ser maior que a final.");
 		}
-		//criar a lista
-		List<Transacao> relatorio = new ArrayList<>();
-		//percorrer o hist de transações uma a uma
-		for (Transacao t : histTransacoes) {
-			//extrair apenas a data da transação
-			java.time.LocalDate dataTransacao = t.getDataHora().toLocalDate();
-			//verificar se a data da transação está dentro do período informado
-			if (!dataTransacao.isBefore(inicio) && !dataTransacao.isAfter(fim)) {
-				relatorio.add(t);
-			}
-		}
 
-		return relatorio;
+		String sql = """
+			SELECT * FROM transacoes
+			WHERE data_hora >= ? AND data_hora < ?
+			ORDER BY data_hora DESC
+			""";
+
+		return consultar(sql, stmt -> {
+			stmt.setTimestamp(1, Timestamp.valueOf(inicio.atStartOfDay()));
+			stmt.setTimestamp(2, Timestamp.valueOf(fim.plusDays(1).atStartOfDay()));
+		});
+	}
+	private List<Transacao> consultar(String sql, Parametros parametros) {
+		List<Transacao> lista = new ArrayList<>();
+
+		try (Connection conn = Conexao.getConnection();
+			PreparedStatement stmt = conn.prepareStatement(sql)) {
+
+			parametros.configurar(stmt);
+
+			try (ResultSet rs = stmt.executeQuery()) {
+				while (rs.next()) {
+					ContaBancaria origem = contas.buscarPorNumero(
+						rs.getString("conta_origem")
+					).orElseThrow(() -> new RuntimeException("Conta de origem não encontrada."));
+
+					ContaBancaria destino = contas.buscarPorNumero(
+						rs.getString("conta_destino")
+					).orElseThrow(() -> new RuntimeException("Conta de destino não encontrada."));
+
+					Transacao t = new Transacao(
+						rs.getInt("id"),
+						origem,
+						destino,
+						rs.getBigDecimal("valor").doubleValue(),
+						StatusTransacao.valueOf(rs.getString("status")),
+						rs.getTimestamp("data_hora").toLocalDateTime()
+					);
+
+					lista.add(t);
+				}
+			}
+
+			return lista;
+
+		} catch (SQLException e) {
+			throw new RuntimeException("Erro ao consultar transações.", e);
+		}
+	}
+	
+	@FunctionalInterface
+	private interface Parametros {
+		void configurar(PreparedStatement stmt) throws SQLException;
 	}
 }
