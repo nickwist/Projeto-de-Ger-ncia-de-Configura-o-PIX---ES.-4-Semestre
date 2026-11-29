@@ -220,35 +220,35 @@ public class ContaService {
 	}
 
 	public boolean associarChavePix(String numeroConta, String chave, String tipo) { //é pra associar uma conta específica, com validação
-if (!pixService.validarChave(chave, tipo)) {
-        return false;
-    }
+		if (!tipo.equalsIgnoreCase("ALEATORIA") &&!pixService.validarChave(chave, tipo)) {
+        	return false;
+    	}
 
-    if (buscarPorChavePix(chave).isPresent()) {
-        return false;
-    }
+    	if (buscarPorChavePix(chave).isPresent()) {
+        	return false;
+    	}
 
-    if (buscarPorNumero(numeroConta).isEmpty()) {
-        return false;
-    }
+    	if (buscarPorNumero(numeroConta).isEmpty()) {
+        	return false;
+    	}
 
-    String sql = """
-        INSERT INTO chaves_pix (conta_numero, chave, tipo)
-        VALUES (?, ?, ?)
-        """;
+    	String sql = """
+        	INSERT INTO chaves_pix (conta_numero, chave, tipo)
+        	VALUES (?, ?, ?)
+        	""";
 
-    try (Connection conexao = Conexao.getConnection();
-        PreparedStatement stmt = conexao.prepareStatement(sql)) {
+    	try (Connection conexao = Conexao.getConnection();
+        	PreparedStatement stmt = conexao.prepareStatement(sql)) {
 
-        stmt.setString(1, numeroConta);
-        stmt.setString(2, chave);
-        stmt.setString(3, tipo.toUpperCase());
+        	stmt.setString(1, numeroConta);
+        	stmt.setString(2, chave);
+        	stmt.setString(3, tipo.toUpperCase());
 
-        return stmt.executeUpdate() > 0;
+        	return stmt.executeUpdate() > 0;
 
-    } catch (SQLException e) {
-        throw new RuntimeException("Erro ao associar chave PIX.", e);
-    }
+    	} catch (SQLException e) {
+       		throw new RuntimeException("Erro ao associar chave PIX.", e);
+    	}
 	}
 
 	public boolean alterarChavePix(String chaveAntiga, String novaChave) {
@@ -306,6 +306,20 @@ if (!pixService.validarChave(chave, tipo)) {
 
     	} catch (SQLException e) {
         	throw new RuntimeException("Erro ao verificar status da chave PIX.", e);
+    	}
+	}
+	
+	public boolean removerChavePix(String chave) {
+    	String sql = "DELETE FROM chaves_pix WHERE chave = ?";
+
+    	try (Connection conexao = Conexao.getConnection();
+        	PreparedStatement stmt = conexao.prepareStatement(sql)) {
+
+        	stmt.setString(1, chave);
+        	return stmt.executeUpdate() > 0;
+
+    	} catch (SQLException e) {
+       		throw new RuntimeException("Erro ao remover chave PIX.", e);
     	}
 	}
 
