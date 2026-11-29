@@ -11,6 +11,20 @@ jobs:
   testes:
     name: Compilar e testar
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: banco_pix
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: "2008"
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d banco_pix"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Baixar o codigo
         uses: actions/checkout@v4
@@ -21,6 +35,10 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
+
+      - name: Criar estrutura do banco
+        run: |
+          PGPASSWORD=2008 psql -h localhost -U postgres -d banco_pix -f banco_pix_schema.sql    
 
       - name: Compilar e rodar os testes
         run: ./projeto.sh testar
