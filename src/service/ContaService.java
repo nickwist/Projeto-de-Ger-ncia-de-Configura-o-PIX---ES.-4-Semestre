@@ -73,6 +73,8 @@ public class ContaService {
                     	conta.bloquearConta();
                 	}
 
+					conta.getChavesPix().addAll(listarChavesPix(conta.getNumeroConta())); // Adiciona as chaves PIX associadas à conta
+
                 	return Optional.of(conta);
             	}
         	}
@@ -120,6 +122,8 @@ public class ContaService {
                 	if (rs.getBoolean("bloqueada")) {
                    		conta.bloquearConta();
                 	}
+
+					conta.getChavesPix().addAll(listarChavesPix(conta.getNumeroConta()));
 
                 	return Optional.of(conta);
             	}
@@ -208,6 +212,8 @@ public class ContaService {
             	if (rs.getBoolean("bloqueada")) {
                 	conta.bloquearConta();
             	}
+
+				conta.getChavesPix().addAll(listarChavesPix(conta.getNumeroConta()));
 
             	lista.add(conta);
         	}
