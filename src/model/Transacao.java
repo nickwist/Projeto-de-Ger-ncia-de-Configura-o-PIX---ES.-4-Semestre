@@ -19,7 +19,7 @@ public class Transacao {
         this.contaDestino = contaDestino;
         this.valor = valor;
         //status começa pendente pq ainda está "em análise"
-        this.status = StatusTransacao.PENDENTE;
+        this.status = status;
         this.data_Hora = data_Hora;
     }
     

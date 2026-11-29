@@ -71,8 +71,7 @@ public class TransacaoController {
 
 	private void extrato(Context ctx) {
 		ContaBancaria conta = contaDoPath(ctx);
-		List<TransacaoResposta> lista = transacoes.getHistoricoTransacoes().stream()
-		                                .filter(t -> t.getContaOrigem() == conta || t.getContaDestino() == conta)
+		List<TransacaoResposta> lista = transacoes.listarPorConta(conta.getNumeroConta()).stream()
 		                                .map(TransacaoResposta::de)
 		                                .toList();
 		ctx.json(lista);
@@ -102,7 +101,7 @@ public class TransacaoController {
 		if (!contas.chavePixEstaAtiva(chave)) {
 			throw ApiException.regra("CHAVE_DESTINO_SUSPENSA", "A chave PIX de destino está suspensa.");
 		}
-		if (origem == destino) {
+		if (origem.getNumeroConta().equals(destino.getNumeroConta())) {
 			throw ApiException.regra("TRANSFERENCIA_MESMA_CONTA", "A conta de origem não pode ser a mesma do destino.");
 		}
 		if (origem.isBloqueada()) {
@@ -180,6 +179,8 @@ public class TransacaoController {
 		if (!transacoes.estornarTransacao(t.getId())) {
 			throw ApiException.regra("FALHA_ESTORNO", "Não foi possível estornar a transação.");
 		}
+		
+		t.setStatus(StatusTransacao.ESTORNADA);
 
 		Logs.evento(Logs.cid(ctx), "transacao_estornada", Map.of("transacaoId", t.getId(), "valor", t.getValor()));
 		ctx.json(TransacaoResposta.de(t));
@@ -203,9 +204,10 @@ public class TransacaoController {
 
 	private Transacao obter(Context ctx) {
 		int id = Validacao.inteiro(ctx.pathParam("id"), "id");
-		return transacoes.getHistoricoTransacoes().stream()
-		       .filter(t -> t.getId() == id)
-		       .findFirst()
-		       .orElseThrow(() -> ApiException.naoEncontrado("TRANSACAO_NAO_ENCONTRADA", "Transação " + id + " não encontrada."));
+		try {
+			return transacoes.buscarPorId(id);
+		} catch (IllegalArgumentException e) {
+			throw ApiException.naoEncontrado("TRANSACAO_NAO_ENCONTRADA", "Transação " + id + " não encontrada.");
+		}
 	}
 }

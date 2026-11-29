@@ -89,7 +89,7 @@ public class ChaveController {
 		if (conta.isBloqueada()) {
 			throw ApiException.regra("CONTA_BLOQUEADA", "Não é possível cadastrar chave em uma conta bloqueada.");
 		}
-		if (conta.getChavesPix().size() >= LIMITE_CHAVES_POR_CONTA) {
+		if (contas.listarChavesPix(conta.getNumeroConta()).size() >= LIMITE_CHAVES_POR_CONTA) {
 			throw ApiException.regra("LIMITE_CHAVES_ATINGIDO",
 			                         "Cada conta pode ter no máximo " + LIMITE_CHAVES_POR_CONTA + " chaves PIX.");
 		}
@@ -100,17 +100,11 @@ public class ChaveController {
 			throw ApiException.conflito("CHAVE_JA_CADASTRADA", "Esta chave PIX já está cadastrada.");
 		}
 
-		ChavePix criada;
-		if (tipo.equals("ALEATORIA")) {
-			// o PixService.validarChave ainda nao conhece o tipo ALEATORIA, entao adiciona direto
-			criada = new ChavePix(valor, tipo);
-			conta.adicionarChavePix(criada);
-		} else {
-			if (!contas.associarChavePix(conta.getNumeroConta(), valor, tipo)) {
-				throw ApiException.regra("FALHA_ASSOCIACAO", "Não foi possível associar a chave à conta.");
-			}
-			criada = achar(conta, valor);
+		if (!contas.associarChavePix(conta.getNumeroConta(), valor, tipo)) {
+			throw ApiException.regra("FALHA_ASSOCIACAO", "Não foi possível associar a chave à conta.");
 		}
+
+		ChavePix criada = new ChavePix(valor, tipo);
 
 		Logs.evento(Logs.cid(ctx), "chave_associada", Map.of(
 		                "conta", conta.getNumeroConta(), "tipo", tipo, "chave", Logs.mascararChave(tipo, valor)));
@@ -122,7 +116,7 @@ public class ChaveController {
 
 	private void listarDaConta(Context ctx) {
 		ContaBancaria conta = contaDoPath(ctx);
-		List<ChaveDetalhe> lista = conta.getChavesPix().stream().map(c -> ChaveDetalhe.de(c, conta)).toList();
+		List<ChaveDetalhe> lista = contas.listarChavesPix(conta.getNumeroConta()).stream().map(c -> ChaveDetalhe.de(c, conta)).toList();
 		ctx.json(lista);
 	}
 
@@ -165,14 +159,17 @@ public class ChaveController {
 		Logs.evento(Logs.cid(ctx), "chave_alterada", Map.of(
 		                "conta", conta.getNumeroConta(), "tipo", chave.getTipo(),
 		                "chave", Logs.mascararChave(chave.getTipo(), novo)));
-		ctx.json(ChaveDetalhe.de(chave, conta));
+		ChavePix atualizada = achar(conta, novo);
+		ctx.json(ChaveDetalhe.de(atualizada, conta));
 	}
 
 	private void remover(Context ctx) {
 		String valor = valorDoPath(ctx);
 		ContaBancaria conta = contaDaChave(valor);
 		ChavePix chave = achar(conta, valor);
-		conta.getChavesPix().removeIf(c -> c.getValor().equals(valor));
+		if (!contas.removerChavePix(valor)) {
+			throw ApiException.naoEncontrado("CHAVE_NAO_ENCONTRADA", "A chave PIX não foi encontrada.");
+		}
 		Logs.evento(Logs.cid(ctx), "chave_removida", Map.of(
 		                "conta", conta.getNumeroConta(), "tipo", chave.getTipo(),
 		                "chave", Logs.mascararChave(chave.getTipo(), valor)));
@@ -259,6 +256,6 @@ public class ChaveController {
 	}
 
 	private ChavePix achar(ContaBancaria conta, String valor) {
-		return conta.getChavesPix().stream().filter(c -> c.getValor().equals(valor)).findFirst().orElseThrow();
+		return contas.listarChavesPix(conta.getNumeroConta()).stream().filter(c -> c.getValor().equals(valor)).findFirst().orElseThrow(() -> ApiException.naoEncontrado("CHAVE_NAO_ENCONTRADA", "Chave PIX não encontrada."));
 	}
 }

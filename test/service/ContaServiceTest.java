@@ -2,6 +2,8 @@ package service;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import database.TestDatabase;
+import service.UsuarioService;
 import model.ContaBancaria;
 import model.Usuario;
 import org.junit.jupiter.api.BeforeEach;
@@ -15,9 +17,13 @@ class ContaServiceTest {
 
 	@BeforeEach
 	void setUp() {
+		TestDatabase.limparBanco();
+
 		service = new ContaService();
-		nick = new Usuario(1, "Nick", "11111111111", "nick@email.com", "85911111111");
-		duda = new Usuario(2, "Duda", "22222222222", "duda@email.com", "85922222222");
+		UsuarioService usuarioService = new UsuarioService();
+
+		nick = usuarioService.cadastrar("Nick", "11111111111", "nick@email.com", "85911111111");
+		duda = usuarioService.cadastrar("Duda", "22222222222", "duda@email.com", "85922222222");
 	}
 
 	@Test
@@ -93,11 +99,11 @@ class ContaServiceTest {
 		ContaBancaria b = service.criarConta("002-2", duda);
 		service.associarChavePix("001-1", "nick@email.com", "EMAIL");
 		service.associarChavePix("002-2", "duda@email.com", "EMAIL");
-		a.depositar(500);
+		assertTrue(service.depositar("001-1", 500));
 
 		assertTrue(service.transferirViaPix("nick@email.com", "duda@email.com", 200));
-		assertEquals(300.0, a.getSaldo(), 0.001);
-		assertEquals(200.0, b.getSaldo(), 0.001);
+		assertEquals(300.0, service.buscarPorNumero("001-1").get().getSaldo(), 0.001);
+		assertEquals(200.0, service.buscarPorNumero("002-2").get().getSaldo(), 0.001);
 	}
 
 	@Test
@@ -106,11 +112,11 @@ class ContaServiceTest {
 		ContaBancaria b = service.criarConta("002-2", duda);
 		service.associarChavePix("001-1", "nick@email.com", "EMAIL");
 		service.associarChavePix("002-2", "duda@email.com", "EMAIL");
-		a.depositar(50);
+		assertTrue(service.depositar("001-1", 50));
 
 		assertFalse(service.transferirViaPix("nick@email.com", "duda@email.com", 200));
-		assertEquals(50.0, a.getSaldo(), 0.001);
-		assertEquals(0.0, b.getSaldo(), 0.001);
+		assertEquals(50.0, service.buscarPorNumero("001-1").get().getSaldo(), 0.001);
+		assertEquals(0.0, service.buscarPorNumero("002-2").get().getSaldo(), 0.001);
 	}
 
 	@Test
@@ -120,10 +126,10 @@ class ContaServiceTest {
 		service.associarChavePix("001-1", "nick@email.com", "EMAIL");
 		service.associarChavePix("002-2", "duda@email.com", "EMAIL");
 		service.suspenderChavePix("duda@email.com");
-		a.depositar(500);
+		assertTrue(service.depositar("001-1", 500));
 
 		assertFalse(service.transferirViaPix("nick@email.com", "duda@email.com", 100));
-		assertEquals(500.0, a.getSaldo(), 0.001);
+		assertEquals(500.0, service.buscarPorNumero("001-1").get().getSaldo(), 0.001);
 	}
 
 	@Test
@@ -133,6 +139,6 @@ class ContaServiceTest {
 		assertTrue(service.receberViaPix("nick@email.com", 100));
 		assertFalse(service.receberViaPix("nick@email.com", -5));
 		assertFalse(service.receberViaPix("x@email.com", 100));
-		assertEquals(100.0, a.getSaldo(), 0.001);
+		assertEquals(100.0, service.buscarPorNumero("001-1").get().getSaldo(), 0.001);
 	}
 }

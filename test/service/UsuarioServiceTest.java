@@ -2,6 +2,7 @@ package service;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import database.TestDatabase;
 import model.Usuario;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -12,6 +13,7 @@ class UsuarioServiceTest {
 
 	@BeforeEach
 	void setUp() {
+		TestDatabase.limparBanco();
 		service = new UsuarioService();
 	}
 
