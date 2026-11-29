@@ -3,6 +3,8 @@ package api;
 import io.javalin.Javalin;
 import io.javalin.http.Context;
 import io.javalin.http.HttpResponseException;
+import io.prometheus.metrics.exporter.httpserver.HTTPServer;
+import java.io.IOException;
 import java.util.Map;
 import java.util.UUID;
 import service.ContaService;
@@ -13,7 +15,7 @@ import service.LocalizacaoService;
 /** Ponto de entrada da API REST do PIX (Javalin). */
 public class ApiServer {
 
-	public static void main(String[] args) {
+	public static void main(String[] args) throws IOException {
 		int porta = Integer.parseInt(System.getenv().getOrDefault("PORT", "7070"));
 
 		UsuarioService usuarios = new UsuarioService();
@@ -23,6 +25,12 @@ public class ApiServer {
 
 		Javalin app = criar(usuarios, contas, transacoes, localizacoes);
 		app.start(porta);
+		HTTPServer servidorMetricas = HTTPServer.builder()
+			.port(9400)
+			.buildAndStart();
+
+		System.out.println("Metricas disponiveis em http://localhost:"
+			+ servidorMetricas.getPort() + "/metrics");
 	}
 
 		static Javalin criar(UsuarioService usuarios, ContaService contas, TransacaoService transacoes, LocalizacaoService localizacoes) {
@@ -70,6 +78,7 @@ public class ApiServer {
 				rota = "(sem-rota)";
 			}
 			Logs.requisicao(Logs.cid(ctx), ctx.method().name(), rota, ctx.status().getCode(), ms);
+			Metrics.registrarRequisicao(ctx.method().name(), rota, ctx.status().getCode(), ms / 1000.0);
 		});
 	}
 
