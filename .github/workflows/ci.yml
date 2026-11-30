@@ -69,8 +69,18 @@ jobs:
       - name: Baixar o codigo
         uses: actions/checkout@v4
 
+      - name: Instalar Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Baixar as dependencias
+        run: mvn -q dependency:copy-dependencies -DoutputDirectory=lib -DincludeScope=runtime
+
       - name: Scan de dependencias com Trivy
-        run: docker run --rm -v "$PWD":/src aquasec/trivy:latest fs --severity HIGH,CRITICAL --ignore-unfixed --exit-code 0 /src
+        run: docker run --rm -v "$PWD":/src aquasec/trivy:latest fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 0 /src/lib
 
   
   qualidade:
