@@ -16,7 +16,6 @@ p "saldo Nick"                  curl -s $B/contas/006-7/saldo
 p "transferir 100 por email (201)" curl -s -X POST $B/pix/transferencias -H "$j" -d '{"contaOrigem":"006-7","chaveDestino":"maria@email.com","valor":100}'
 p "transferir 50.5 por CPF formatado (201)" curl -s -X POST $B/pix/transferencias -H "$j" -d '{"contaOrigem":"006-7","chaveDestino":"222.222.222-22","valor":50.5}'
 p "saldo Maria (150.5)"         curl -s $B/contas/006-9/saldo
-p "acima do limite (422)"       curl -s -X POST $B/pix/transferencias -H "$j" -d '{"contaOrigem":"006-7","chaveDestino":"maria@email.com","valor":2500}'
 p "valor 2000 ok (201)"         curl -s -X POST $B/pix/transferencias -H "$j" -d '{"contaOrigem":"006-7","chaveDestino":"maria@email.com","valor":2000}'
 p "saldo insuficiente (422)"    curl -s -X POST $B/pix/transferencias -H "$j" -d '{"contaOrigem":"006-7","chaveDestino":"maria@email.com","valor":1000}'
 p "mesma conta (422)"           curl -s -X POST $B/pix/transferencias -H "$j" -d '{"contaOrigem":"006-7","chaveDestino":"nick@email.com","valor":10}'
@@ -40,3 +39,21 @@ p "extrato da Maria"            curl -s $B/contas/006-9/extrato
 p "estornar transacao 1"        curl -s -X POST $B/transacoes/1/estorno
 p "estornar de novo (422)"      curl -s -X POST $B/transacoes/1/estorno
 p "saldo final Nick"            curl -s $B/contas/006-7/saldo
+
+echo "===== regras antifraude (recusam a transferencia e bloqueiam a conta) ====="
+curl -s -o /dev/null -X POST $B/contas/006-9/depositos -H "$j" -d '{"valor":30000}'
+p "acima de 10000 (422 bloqueia)"  curl -s -X POST $B/pix/transferencias -H "$j" -d '{"contaOrigem":"006-9","chaveDestino":"nick@email.com","valor":10000.01}'
+p "Maria bloqueada (true)"         curl -s $B/contas/006-9/saldo
+curl -s -o /dev/null -X DELETE $B/contas/006-9/bloqueio
+p "6000 ok (201)"                  curl -s -X POST $B/pix/transferencias -H "$j" -d '{"contaOrigem":"006-9","chaveDestino":"nick@email.com","valor":6000}'
+p "4000 ok, soma 10000 (201)"      curl -s -X POST $B/pix/transferencias -H "$j" -d '{"contaOrigem":"006-9","chaveDestino":"nick@email.com","valor":4000}'
+p "soma 60 min > 10000 (422 bloqueia)" curl -s -X POST $B/pix/transferencias -H "$j" -d '{"contaOrigem":"006-9","chaveDestino":"nick@email.com","valor":0.01}'
+curl -s -o /dev/null -X DELETE $B/contas/006-9/bloqueio
+curl -s -o /dev/null -X POST $B/usuarios -H "$j" -d '{"nome":"Ana","cpf":"33333333333","email":"ana@email.com","telefone":"85977777777"}'
+curl -s -o /dev/null -X POST $B/contas -H "$j" -d '{"numeroConta":"006-5","usuarioId":3}'
+curl -s -o /dev/null -X POST $B/contas/006-5/depositos -H "$j" -d '{"valor":100}'
+for i in 1 2 3 4 5; do
+    p "Ana transfere 10, $i de 5 (201)" curl -s -X POST $B/pix/transferencias -H "$j" -d '{"contaOrigem":"006-5","chaveDestino":"maria@email.com","valor":10}'
+done
+p "6a em menos de 2 min (422 bloqueia)" curl -s -X POST $B/pix/transferencias -H "$j" -d '{"contaOrigem":"006-5","chaveDestino":"maria@email.com","valor":10}'
+p "Ana bloqueada (true)"           curl -s $B/contas/006-5/saldo

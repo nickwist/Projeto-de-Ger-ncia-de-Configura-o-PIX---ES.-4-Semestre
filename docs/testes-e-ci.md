@@ -26,7 +26,8 @@ A API do PIX guarda tudo em memória (sem banco de dados), então os testes pode
 - Cadastro, edição e remoção de usuários (CPF e e-mail únicos, validações de formato).
 - Contas: abertura, depósito, saldo, bloqueio e desbloqueio, extrato.
 - Chaves PIX: limite de 5 por conta, chave CPF igual ao CPF do dono, chave aleatória não editável, suspensão e reativação.
-- Transferências: limite de R$ 2.000 por PIX, saldo suficiente, conta bloqueada, chave suspensa, no máximo 2 casas decimais e estorno.
+- Transferências: saldo suficiente, conta bloqueada, chave suspensa, no máximo 2 casas decimais e estorno.
+- Antifraude: a transferência é recusada e a conta de origem bloqueada se o valor passar de R$ 10.000, se a soma enviada nos últimos 60 minutos passar de R$ 10.000 ou se for a 6ª transferência em menos de 2 minutos (contam transferências concluídas e estornadas, incluindo a atual).
 - Consultas de transações por usuário, data e período.
 
 **O que ainda não está coberto**
@@ -138,14 +139,22 @@ Total atual: **45 testes** em 4 classes, todos em `test/service/`.
 | transferirParaChaveSuspensaFalha | Não envia para chave suspensa |
 | receberViaPixDepositaSoComChaveAtivaEValorPositivo | Recebimento exige chave ativa e valor positivo |
 
-### TransacaoServiceTest (16)
+### TransacaoServiceTest (24)
 
 | Teste | O que garante |
 | --- | --- |
 | transferenciaMoveSaldoERegistraNoHistorico | Saldo muda e a transação fica registrada |
 | idsDasTransacoesSaoSequenciais | Ids de transação em sequência |
 | valorZeroOuNegativoEhRejeitado | Valor inválido |
-| limiteDe2000PorPixEhRespeitado | Teto de R$ 2.000 por PIX |
+| transferenciaDeAte10000EhPermitida | Transferência de exatos R$ 10.000 passa |
+| transferenciaAcimaDe10000EhRecusadaEBloqueiaAConta | Acima de R$ 10.000 é recusada e bloqueia a conta |
+| somaDosUltimos60MinutosAcimaDe10000Bloqueia | Soma enviada em 60 min acima de R$ 10.000 bloqueia |
+| transferenciasEstornadasContamNaSoma | Estornadas entram na soma |
+| transferenciasCanceladasOuPendentesNaoContam | Canceladas e pendentes ficam de fora |
+| transferenciasRecebidasNaoContam | Só contam as transferências enviadas |
+| transferenciasComMaisDe60MinutosNaoContamNaSoma | Janela de 60 minutos |
+| maisDe5TransferenciasEm2MinutosBloqueia | 6ª transferência em menos de 2 min bloqueia |
+| transferenciasComMaisDe2MinutosNaoContamNaQuantidade | Janela de 2 minutos |
 | saldoInsuficienteEhRejeitadoESemEfeito | Saldo insuficiente não altera nada |
 | contaNaoPodeTransferirParaSiMesma | Origem e destino iguais |
 | contasNulasSaoRejeitadas | Entradas nulas |
@@ -161,7 +170,7 @@ Total atual: **45 testes** em 4 classes, todos em `test/service/`.
 
 ### ApiIntegracaoTest (planejado)
 
-Já escrito, ainda não executado. Sobe a API de verdade numa porta livre e confere, por HTTP, códigos de status (200, 201, 400, 404, 409, 422) e trechos do JSON de erro, como `CPF_JA_CADASTRADO` e `LIMITE_EXCEDIDO`.
+Já escrito, ainda não executado. Sobe a API de verdade numa porta livre e confere, por HTTP, códigos de status (200, 201, 400, 404, 409, 422) e trechos do JSON de erro, como `CPF_JA_CADASTRADO` e `CONTA_BLOQUEADA_POR_SEGURANCA`.
 
 ## Pipeline de CI
 
@@ -221,7 +230,7 @@ No GitHub, aba **Actions**, escolher a execução e abrir o job. O relatório fi
 ## Como adicionar um teste novo
 
 1. Abra a classe de teste da área que você mexeu, por exemplo `test/service/TransacaoServiceTest.java`, ou crie uma nova em `test/service/` com o nome terminando em `Test`.
-2. Escreva um método com `@Test` e um nome que diga o que deve acontecer, como `limiteDe2000PorPixEhRespeitado`.
+2. Escreva um método com `@Test` e um nome que diga o que deve acontecer, como `transferenciaAcimaDe10000EhRecusadaEBloqueiaAConta`.
 3. Monte os dados do zero dentro do teste (usuário, conta, saldo), para não depender de outro teste.
 4. Execute a ação e confira o resultado com `assertEquals`, `assertTrue`, `assertFalse` ou `assertThrows`.
 5. Rode `./projeto.sh testar` e veja o total subir.

@@ -22,7 +22,10 @@ import java.math.BigDecimal;
 
 public class TransacaoService {
 	//gerencia: transaçoes e consultas
-	private static final double LIMITE_TRANSFERENCIA = 2000.00;
+	// regras antifraude: violar qualquer uma recusa a transferência e bloqueia a conta de origem
+	private static final BigDecimal LIMITE_TRANSFERENCIA = new BigDecimal("10000.00"); // por transferência
+	private static final BigDecimal LIMITE_SOMA_60_MIN = new BigDecimal("10000.00");   // soma em 60 minutos
+	private static final int MAX_TRANSFERENCIAS_2_MIN = 5;                           // quantidade em 2 minutos
 	private final ContaService contas = new ContaService();
 
 	//consultar o saldo da conta, retornando quanto tem ainda
@@ -62,8 +65,9 @@ public class TransacaoService {
         throw new IllegalArgumentException("A conta de origem não pode ser igual à conta de destino.");
     }
 
-    if (valor <= 0 || valor > LIMITE_TRANSFERENCIA) {
-        throw new IllegalArgumentException("Valor inválido ou acima do limite PIX.");
+    // o limite de valor é checado dentro da transação, porque violá-lo bloqueia a conta
+    if (valor <= 0) {
+        throw new IllegalArgumentException("Valor inválido.");
     }
 
     String sqlSaldo = """
@@ -116,6 +120,21 @@ public class TransacaoService {
 
             if (saldoOrigem.compareTo(valorDecimal) < 0) {
                 throw new IllegalArgumentException("Saldo insuficiente.");
+            }
+
+            // Regras antifraude. A conta de origem já está travada (FOR UPDATE),
+            // então transferências simultâneas da mesma conta não furam a contagem.
+            String motivoBloqueio = verificarRegrasAntifraude(conn, origem.getNumeroConta(), valorDecimal);
+            if (motivoBloqueio != null) {
+                try (PreparedStatement stmt = conn.prepareStatement(
+                        "UPDATE contas SET bloqueada = TRUE WHERE numero_conta = ?")) {
+                    stmt.setString(1, origem.getNumeroConta());
+                    stmt.executeUpdate();
+                }
+                // commit antes de recusar: senão o rollback do catch desfaria o bloqueio
+                conn.commit();
+                origem.bloquearConta();
+                throw new BloqueioSegurancaException(motivoBloqueio);
             }
 
             BigDecimal novoSaldoOrigem = saldoOrigem.subtract(valorDecimal);
@@ -177,6 +196,48 @@ public class TransacaoService {
     } catch (SQLException e) {
         throw new RuntimeException("Erro ao executar transferência PIX.", e);
     }
+	}
+
+	// Retorna o motivo do bloqueio, ou null se a transferência pode seguir.
+	// A transferência atual entra na soma e na contagem. Contam as transferências
+	// PIX enviadas pela conta com status CONCLUIDA ou ESTORNADA.
+	private String verificarRegrasAntifraude(Connection conn, String numeroConta, BigDecimal valor)
+			throws SQLException {
+
+		if (valor.compareTo(LIMITE_TRANSFERENCIA) > 0) {
+			return "Transferência acima de R$ 10.000,00. Conta bloqueada por segurança.";
+		}
+
+		String sql = """
+			SELECT
+				COALESCE(SUM(valor), 0) AS soma_60_min,
+				COUNT(*) FILTER (WHERE data_hora > LOCALTIMESTAMP - INTERVAL '2 minutes') AS qtd_2_min
+			FROM transacoes
+			WHERE conta_origem = ?
+			  AND tipo = 'PIX'
+			  AND status IN ('CONCLUIDA', 'ESTORNADA')
+			  AND data_hora >= LOCALTIMESTAMP - INTERVAL '60 minutes'
+			""";
+
+		try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+			stmt.setString(1, numeroConta);
+
+			try (ResultSet rs = stmt.executeQuery()) {
+				rs.next();
+				BigDecimal soma = rs.getBigDecimal("soma_60_min").add(valor);
+				int quantidade = rs.getInt("qtd_2_min") + 1;
+
+				if (soma.compareTo(LIMITE_SOMA_60_MIN) > 0) {
+					return "Soma das transferências nos últimos 60 minutos acima de R$ 10.000,00. Conta bloqueada por segurança.";
+				}
+				if (quantidade > MAX_TRANSFERENCIAS_2_MIN) {
+					return "Mais de " + MAX_TRANSFERENCIAS_2_MIN
+					       + " transferências em menos de 2 minutos. Conta bloqueada por segurança.";
+				}
+			}
+		}
+
+		return null;
 	}
 
 	// CANCELAR apenas UMA TRANSAÇAO PENDENTE

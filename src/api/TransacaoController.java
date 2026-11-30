@@ -10,6 +10,7 @@ import java.util.Map;
 import model.ContaBancaria;
 import model.StatusTransacao;
 import model.Transacao;
+import service.BloqueioSegurancaException;
 import service.ContaService;
 import service.TransacaoService;
 
@@ -19,9 +20,6 @@ import service.TransacaoService;
  * e o TransacaoService executa a movimentacao.
  */
 public class TransacaoController {
-
-	// mesmo valor do TransacaoService (la a constante e privada)
-	private static final double LIMITE_PIX = 2000.00;
 
 	public record TransferenciaRequest(String contaOrigem, String chaveDestino, Double valor) {
 	}
@@ -110,9 +108,8 @@ public class TransacaoController {
 		if (destino.isBloqueada()) {
 			throw ApiException.regra("CONTA_DESTINO_BLOQUEADA", "A conta de destino está bloqueada.");
 		}
-		if (valor > LIMITE_PIX) {
-			throw ApiException.regra("LIMITE_EXCEDIDO", "O limite por PIX é de R$ 2.000,00.");
-		}
+		// o limite de R$ 10.000 e as demais regras antifraude ficam no TransacaoService,
+		// porque violá-las bloqueia a conta de origem
 		if (origem.getSaldo() < valor) {
 			throw ApiException.regra("SALDO_INSUFICIENTE", "Saldo insuficiente para esta transferência.");
 		}
@@ -120,6 +117,12 @@ public class TransacaoController {
 		Transacao t;
 		try {
 			t = transacoes.execuTransacao(origem, destino, valor);
+		} catch (BloqueioSegurancaException e) {
+			Logs.evento(Logs.cid(ctx), "conta_bloqueada_seguranca", Map.of(
+			                "contaOrigem", origem.getNumeroConta(),
+			                "valor", valor,
+			                "motivo", e.getMessage()));
+			throw ApiException.regra("CONTA_BLOQUEADA_POR_SEGURANCA", e.getMessage());
 		} catch (IllegalArgumentException | IllegalStateException e) {
 			throw ApiException.regra("REGRA_PIX", e.getMessage());
 		}
