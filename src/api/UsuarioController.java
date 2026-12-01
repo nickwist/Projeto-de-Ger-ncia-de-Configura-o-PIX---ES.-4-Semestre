@@ -7,6 +7,7 @@ import java.util.Map;
 import model.Usuario;
 import service.ContaService;
 import service.UsuarioService;
+import service.HistoricoService;
 
 /** CRUD de usuarios. Reaproveita o UsuarioService existente. */
 public class UsuarioController {
@@ -25,10 +26,19 @@ public class UsuarioController {
 
 	private final UsuarioService usuarios;
 	private final ContaService contas;
+	private final HistoricoService historico;
 
 	public UsuarioController(UsuarioService usuarios, ContaService contas) {
+		this(usuarios, contas, new HistoricoService());
+	}
+
+	public UsuarioController(
+			UsuarioService usuarios,
+			ContaService contas,
+			HistoricoService historico) {
 		this.usuarios = usuarios;
 		this.contas = contas;
+		this.historico = historico;
 	}
 
 	public void registrar(Javalin app) {
@@ -56,6 +66,7 @@ public class UsuarioController {
 		}
 
 		Usuario novo = usuarios.cadastrar(nome, cpf, email, telefone);
+		historico.registrarAtividade(novo.getId(), "CADASTRO_USUARIO", "Usuário cadastrado no sistema.");
 
 		Logs.evento(Logs.cid(ctx), "usuario_criado", Map.of(
 		                "usuarioId", novo.getId(),
@@ -89,6 +100,14 @@ public class UsuarioController {
 
 		boolean atualizado = usuarios.atualizar(atual.getId(), nome, email, telefone);
 
+		if (atualizado) {
+			historico.registrarAtividade(
+					atual.getId(),
+					"ATUALIZACAO_USUARIO",
+					"Dados do usuário atualizados."
+			);
+		}
+
 		System.out.println("Atualização realizada: " + atualizado);
 
 		Logs.evento(Logs.cid(ctx), "usuario_atualizado", Map.of("usuarioId", atual.getId()));
@@ -99,14 +118,34 @@ public class UsuarioController {
 		Usuario atual = obter(ctx);
 
 		boolean temConta = contas.listarContas().stream()
-		                   .anyMatch(c -> c.getDono() != null && c.getDono().getId() == atual.getId());
+				.anyMatch(c -> c.getDono() != null && c.getDono().getId() == atual.getId());
+
 		if (temConta) {
-			throw ApiException.conflito("USUARIO_POSSUI_CONTAS", "Remova as contas do usuário antes de excluí-lo.");
+			throw ApiException.conflito(
+					"USUARIO_POSSUI_CONTAS",
+					"Remova as contas do usuário antes de desativá-lo."
+			);
 		}
 
-		usuarios.remover(atual.getId());
-		Logs.evento(Logs.cid(ctx), "usuario_removido", Map.of("usuarioId", atual.getId()));
-		ctx.status(204);
+		boolean removido = usuarios.remover(atual.getId());
+
+		if (removido) {
+			historico.registrarAtividade(
+					atual.getId(),
+					"EXCLUSAO_USUARIO",
+					"Usuário desativado no sistema."
+			);
+
+			Logs.evento(Logs.cid(ctx), "usuario_desativado",
+					Map.of("usuarioId", atual.getId()));
+
+			ctx.status(204);
+		} else {
+			throw ApiException.naoEncontrado(
+					"USUARIO_NAO_ENCONTRADO",
+					"Usuário não encontrado ou já desativado."
+			);
+		}
 	}
 
 	// busca o usuario do path ou lanca 404

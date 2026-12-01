@@ -85,6 +85,17 @@ CREATE TABLE public.historico_logins (
     data_hora timestamp without time zone DEFAULT CURRENT_TIMESTAMP
 );
 
+--
+-- Name: historico_atividades; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.historico_atividades (
+    id integer NOT NULL,
+    usuario_id integer NOT NULL,
+    tipo_atividade character varying(100) NOT NULL,
+    descricao text,
+    data_hora timestamp without time zone DEFAULT CURRENT_TIMESTAMP
+);
 
 --
 -- Name: historico_logins_id_seq; Type: SEQUENCE; Schema: public; Owner: -
@@ -99,6 +110,19 @@ ALTER TABLE public.historico_logins ALTER COLUMN id ADD GENERATED ALWAYS AS IDEN
     CACHE 1
 );
 
+
+--
+-- Name: historico_atividades_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.historico_atividades ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.historico_atividades_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
 
 --
 -- Name: notificacoes; Type: TABLE; Schema: public; Owner: -
@@ -170,7 +194,8 @@ CREATE TABLE public.usuarios (
     cpf character varying(11) NOT NULL,
     email character varying(150),
     telefone character varying(11),
-    senha_hash character varying(255)
+    senha_hash character varying(255),
+    ativo boolean NOT NULL DEFAULT TRUE
 );
 
 
@@ -227,6 +252,13 @@ ALTER TABLE ONLY public.contatos
 ALTER TABLE ONLY public.historico_logins
     ADD CONSTRAINT historico_logins_pkey PRIMARY KEY (id);
 
+
+--
+-- Name: historico_atividades historico_atividades_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.historico_atividades
+    ADD CONSTRAINT historico_atividades_pkey PRIMARY KEY (id);
 
 --
 -- Name: notificacoes notificacoes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -299,6 +331,13 @@ ALTER TABLE ONLY public.contatos
 ALTER TABLE ONLY public.historico_logins
     ADD CONSTRAINT historico_logins_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id);
 
+
+--
+-- Name: historico_atividades historico_atividades_usuario_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.historico_atividades
+    ADD CONSTRAINT historico_atividades_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id);
 
 --
 -- Name: notificacoes notificacoes_usuario_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

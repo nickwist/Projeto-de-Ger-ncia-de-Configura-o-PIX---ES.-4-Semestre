@@ -12,6 +12,7 @@ public class TestDatabase {
             TRUNCATE TABLE
                 contatos,
                 notificacoes,
+                historico_atividades,
                 historico_logins,
                 transacoes,
                 chaves_pix,

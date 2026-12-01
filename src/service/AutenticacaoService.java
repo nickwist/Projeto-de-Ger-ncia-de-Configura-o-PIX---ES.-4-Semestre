@@ -13,31 +13,74 @@ import java.util.List;
 import java.util.Optional;
 
 public class AutenticacaoService {
-    private UsuarioService usuarioService;
+
+    private final UsuarioService usuarioService;
+    private final HistoricoService historicoService;
     private Usuario usuarioLogado;
 
     public AutenticacaoService(UsuarioService usuarioService) {
-        this.usuarioService = usuarioService;
+        this(usuarioService, new HistoricoService());
     }
 
-    public Optional<Usuario> login(String cpfOuEmail, String senha) {
-        Optional<Usuario> usuarioOpt = usuarioService.buscarPorCpfOuEmail(cpfOuEmail);
+    public AutenticacaoService(
+            UsuarioService usuarioService,
+            HistoricoService historicoService) {
+        this.usuarioService = usuarioService;
+        this.historicoService = historicoService;
+    }
 
-        if (usuarioOpt.isPresent() && usuarioOpt.get().verificarSenha(senha)) {
+    // Login utilizado pelo sistema de terminal.
+    public Optional<Usuario> login(String cpfOuEmail, String senha) {
+        Optional<Usuario> usuarioOpt = autenticar(cpfOuEmail, senha);
+
+        if (usuarioOpt.isPresent()) {
             this.usuarioLogado = usuarioOpt.get();
+        }
+
+        return usuarioOpt;
+    }
+
+    // Autenticação utilizada pela API.
+    // Não modifica o usuário logado no terminal.
+    public Optional<Usuario> autenticar(
+            String cpfOuEmail, String senha) {
+
+        Optional<Usuario> usuarioOpt =
+                usuarioService.buscarPorCpfOuEmail(cpfOuEmail);
+
+        if (usuarioOpt.isPresent()
+                && usuarioOpt.get().verificarSenha(senha)) {
+
             registrarLogin(cpfOuEmail, true, usuarioOpt.get());
+
+            historicoService.registrarAtividade(
+                    usuarioOpt.get().getId(),
+                    "LOGIN",
+                    "Login realizado com sucesso."
+            );
+
             return usuarioOpt;
         }
 
         registrarLogin(cpfOuEmail, false, usuarioOpt.orElse(null));
+
         return Optional.empty();
     }
 
-    private void registrarLogin(String identificador, boolean sucesso, Usuario usuario) {
-        String sql = "INSERT INTO historico_logins (usuario_id, id_tentado, sucesso, data_hora) VALUES (?, ?, ?, ?)";
+    // Registra tentativas de login no PostgreSQL.
+    private void registrarLogin(
+            String identificador,
+            boolean sucesso,
+            Usuario usuario) {
 
-        try (Connection conn = Conexao.getConnection();
-            PreparedStatement stmt = conn.prepareStatement(sql)) {
+        String sql = """
+            INSERT INTO historico_logins
+            (usuario_id, id_tentado, sucesso, data_hora)
+            VALUES (?, ?, ?, ?)
+            """;
+
+        try (Connection conexao = Conexao.getConnection();
+             PreparedStatement stmt = conexao.prepareStatement(sql)) {
 
             if (usuario == null) {
                 stmt.setNull(1, java.sql.Types.INTEGER);
@@ -47,49 +90,69 @@ public class AutenticacaoService {
 
             stmt.setString(2, identificador);
             stmt.setBoolean(3, sucesso);
-            stmt.setTimestamp(4, new Timestamp(System.currentTimeMillis()));
+            stmt.setTimestamp(
+                    4, new Timestamp(System.currentTimeMillis()));
 
             stmt.executeUpdate();
 
         } catch (SQLException e) {
-            throw new RuntimeException("Erro ao registrar tentativa de login.", e);
+            throw new RuntimeException(
+                    "Erro ao registrar tentativa de login.", e);
         }
     }
 
+    // Logout do sistema de terminal.
     public void logout() {
-        this.usuarioLogado = null;
+        if (usuarioLogado != null) {
+            registrarLogout(usuarioLogado.getId());
+        }
+
+        usuarioLogado = null;
+    }
+
+    // Registro de logout utilizado também pela API.
+    public void registrarLogout(int usuarioId) {
+        historicoService.registrarAtividade(
+                usuarioId,
+                "LOGOUT",
+                "Logout realizado com sucesso."
+        );
     }
 
     public boolean estaAutenticado() {
-        return this.usuarioLogado != null;
+        return usuarioLogado != null;
     }
 
     public Optional<Usuario> getUsuarioLogado() {
-        return Optional.ofNullable(this.usuarioLogado);
+        return Optional.ofNullable(usuarioLogado);
     }
 
+    // Consulta o histórico de tentativas de login.
     public List<RegistroLogin> getHistoricoLogins() {
         List<RegistroLogin> historico = new ArrayList<>();
-    
-        String sql = "SELECT id_tentado, sucesso, data_hora FROM historico_logins ORDER BY data_hora DESC";
 
-        try (Connection conn = Conexao.getConnection();
-            PreparedStatement stmt = conn.prepareStatement(sql);
-            java.sql.ResultSet rs = stmt.executeQuery()) {
+        String sql = """
+            SELECT id_tentado, sucesso
+            FROM historico_logins
+            ORDER BY data_hora DESC
+            """;
+
+        try (Connection conexao = Conexao.getConnection();
+             PreparedStatement stmt = conexao.prepareStatement(sql);
+             ResultSet rs = stmt.executeQuery()) {
 
             while (rs.next()) {
-                RegistroLogin registro = new RegistroLogin(
-                    rs.getString("id_tentado"),
-                    rs.getBoolean("sucesso")
-                );
-
-                historico.add(registro);
+                historico.add(new RegistroLogin(
+                        rs.getString("id_tentado"),
+                        rs.getBoolean("sucesso")
+                ));
             }
 
         } catch (SQLException e) {
-            throw new RuntimeException("Erro ao consultar histórico de logins.", e);
+            throw new RuntimeException(
+                    "Erro ao consultar histórico de logins.", e);
         }
 
         return historico;
-        }
+    }
 }

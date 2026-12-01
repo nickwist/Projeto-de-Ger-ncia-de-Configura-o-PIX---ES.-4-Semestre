@@ -49,7 +49,7 @@ public class UsuarioService {
     }
 
     public Optional<Usuario> buscarPorId(int id) {
-         String sql = "SELECT * FROM usuarios WHERE id = ?";
+         String sql = "SELECT * FROM usuarios WHERE id = ? AND ativo = TRUE";
 
     try (Connection conexao = Conexao.getConnection();
          PreparedStatement stmt = conexao.prepareStatement(sql)) {
@@ -66,7 +66,8 @@ public class UsuarioService {
                     rs.getString("email"),
                     rs.getString("telefone"),
                     rs.getString("senha_hash"),
-                    true
+                    true,
+                    rs.getBoolean("ativo")
                 );
 
                 return Optional.of(usuario);
@@ -82,7 +83,7 @@ public class UsuarioService {
 
     public Optional<Usuario> buscarPorCpfOuEmail(String login) {
         
-    String sql = "SELECT * FROM usuarios WHERE cpf = ? OR LOWER(email) = LOWER(?)";
+    String sql = "SELECT * FROM usuarios WHERE (cpf = ? OR LOWER(email) = LOWER(?)) AND ativo = TRUE";
 
     try (Connection conexao = Conexao.getConnection();
          PreparedStatement stmt = conexao.prepareStatement(sql)) {
@@ -99,7 +100,8 @@ public class UsuarioService {
                     rs.getString("email"),
                     rs.getString("telefone"),
                     rs.getString("senha_hash"),
-                    true
+                    true,
+                    rs.getBoolean("ativo")
                 );
 
                 return Optional.of(usuario);
@@ -117,7 +119,7 @@ public class UsuarioService {
     public boolean atualizar(int id, String nome, String email, String telefone) {
         System.out.println("ENTROU NO ATUALIZAR DO USUARIOSERVICE");
         
-        String sql = "UPDATE usuarios SET nome = ?, email = ?, telefone = ? WHERE id = ?";
+        String sql = "UPDATE usuarios SET nome = ?, email = ?, telefone = ? WHERE id = ? AND ativo = TRUE";
 
         try (Connection conexao = Conexao.getConnection();
             PreparedStatement stmt = conexao.prepareStatement(sql)) {
@@ -137,25 +139,25 @@ public class UsuarioService {
     }
 
     public boolean remover(int id) {
-        
-    String sql = "DELETE FROM usuarios WHERE id = ?";
 
-    try (Connection conexao = Conexao.getConnection();
-         PreparedStatement stmt = conexao.prepareStatement(sql)) {
+        String sql = "UPDATE usuarios SET ativo = FALSE WHERE id = ? AND ativo = TRUE";
 
-        stmt.setInt(1, id);
+        try (Connection conexao = Conexao.getConnection();
+            PreparedStatement stmt = conexao.prepareStatement(sql)) {
 
-        return stmt.executeUpdate() > 0;
+            stmt.setInt(1, id);
 
-    } catch (SQLException e) {
-        throw new RuntimeException("Erro ao remover usuário.", e);
-    }
+            return stmt.executeUpdate() > 0;
+
+        } catch (SQLException e) {
+            throw new RuntimeException("Erro ao desativar usuário.", e);
+        }
     }
 
     public List<Usuario> listarTodos() {
         
     List<Usuario> usuarios = new ArrayList<>();
-    String sql = "SELECT * FROM usuarios";
+    String sql = "SELECT * FROM usuarios WHERE ativo = TRUE";
 
     try (Connection conexao = Conexao.getConnection();
          PreparedStatement stmt = conexao.prepareStatement(sql);
@@ -169,7 +171,8 @@ public class UsuarioService {
                 rs.getString("email"),
                 rs.getString("telefone"),
                 rs.getString("senha_hash"),
-                true
+                true,
+                rs.getBoolean("ativo")
             );
 
             usuarios.add(usuario);

@@ -10,6 +10,7 @@ public class Usuario {
     private String email;
     private String telefone;
     private String senhaHash;
+    private boolean ativo = true;
 
     public Usuario(int id, String nome, String cpf, String email, String telefone) {
         this(id, nome, cpf, email, telefone, "123456", false); // senha padrão caso não informada
@@ -17,16 +18,23 @@ public class Usuario {
 
     public Usuario(int id, String nome, String cpf,
     String email, String telefone, String senha, boolean senhaHash) {
+        this(id, nome, cpf, email, telefone, senha, senhaHash, true);
+    }
+
+    public Usuario(int id, String nome, String cpf,
+    String email, String telefone, String senha, boolean senhaHash, boolean ativo) {
         this.id = id;
         this.nome = nome;
         this.cpf = cpf;
         this.email = email;
         this.telefone = telefone;
+        this.ativo = ativo;
+
         if (senhaHash) {
             this.senhaHash = senha;
         } else {
             setSenha(senha);
-        };
+        }
     }
 
     public void setSenha(String senha) {
@@ -69,6 +77,14 @@ public class Usuario {
 
     public String getSenhaHash() {
         return senhaHash; 
+    }
+
+    public boolean isAtivo() {
+        return ativo;
+    }
+
+    public void setAtivo(boolean ativo) {
+        this.ativo = ativo;
     }
 
     @Override
