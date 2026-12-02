@@ -1,0 +1,6 @@
+POST http://localhost:7070/contas/10010-1/depositos
+Content-Type: application/json
+
+{
+    "valor": 85000.00
+} 

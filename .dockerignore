@@ -1,0 +1,12 @@
+.git
+.github
+.vscode
+.idea
+target
+out
+out-test
+lib
+relatorio-testes
+*.class
+*.log
+.env

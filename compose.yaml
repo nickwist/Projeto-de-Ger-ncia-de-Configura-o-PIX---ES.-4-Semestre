@@ -1,0 +1,106 @@
+
+services:
+  db:
+    image: postgres:16
+    container_name: banco-pix-db
+    environment:
+      POSTGRES_DB: banco_pix
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "2008"
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./banco_pix_schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d banco_pix"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build: .
+    image: nickwist/api-pix:local
+    container_name: api-pix
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PORT: 7070
+      DB_URL: jdbc:postgresql://db:5432/banco_pix
+      DB_USER: postgres
+      DB_PASSWORD: "2008"
+    ports:
+      - "7070:7070"
+      - "9400:9400"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ../projeto-pix
+      dockerfile: Dockerfile
+    container_name: frontend-pix
+    depends_on:
+      - api
+    environment:
+      PIX_API_URL: http://api:7070
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: pix-prometheus
+    volumes:
+      - ./observabilidade/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+    ports:
+      - "9090:9090"
+    depends_on:
+      - api
+    restart: unless-stopped
+  loki:
+    image: grafana/loki:latest
+    container_name: pix-loki
+    command: -config.file=/etc/loki/loki-config.yml
+    volumes:
+      - ./observabilidade/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki_data:/loki
+    restart: unless-stopped
+  alloy:
+    image: grafana/alloy:latest
+    container_name: pix-alloy
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./observabilidade/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy_data:/var/lib/alloy/data
+    depends_on:
+      - loki
+    restart: unless-stopped
+  grafana:
+    image: grafana/grafana:latest
+    container_name: pix-grafana
+    ports:
+      - "3001:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - loki
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  prometheus_data:
+  loki_data:
+  alloy_data:
+  grafana_data:
